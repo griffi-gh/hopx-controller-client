@@ -7,7 +7,7 @@ use btleplug::{
     platform::{Manager, Peripheral},
 };
 use bytes::Bytes;
-use futures::{Stream, StreamExt, TryStreamExt, pin_mut};
+use futures::{Stream, StreamExt};
 use strum::FromRepr;
 use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio_util::io::StreamReader;
@@ -30,6 +30,7 @@ enum TrikiPacketType {
 }
 
 #[derive(Debug)]
+#[allow(unused)]
 pub enum TrikiPacket {
     Init,
     ImuData {
