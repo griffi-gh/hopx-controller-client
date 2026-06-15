@@ -1,17 +1,14 @@
 use anyhow::{Context, Result};
-use async_ringbuf::{
-    AsyncHeapRb,
-    traits::{AsyncConsumer, AsyncProducer},
-};
 use async_stream::try_stream;
 use btleplug::{
     api::{Central, CentralEvent, Manager as _, Peripheral, ScanFilter, WriteType},
     platform::Manager,
 };
+use bytes::Bytes;
 use futures::{Stream, StreamExt, TryStreamExt, pin_mut};
-use ringbuf::traits::Split;
 use strum::FromRepr;
-use tokio::task::JoinHandle;
+use tokio::io::{AsyncRead, AsyncReadExt};
+use tokio_util::io::StreamReader;
 use uuid::{Uuid, uuid};
 
 const NORDIC_UART_SERVICE: Uuid = uuid!("6e400001-b5a3-f393-e0a9-e50e24dcca9e");
@@ -40,23 +37,23 @@ struct TrikiDataPacket {
 }
 
 fn parse_triki_packets(
-    cons: &mut impl AsyncConsumer<Item = u8>,
+    mut reader: impl AsyncRead + Unpin,
 ) -> impl Stream<Item = Result<TrikiDataPacket>> {
     try_stream! {
         loop {
             let mut packet_header = [0; 2];
-            cons.pop_exact(&mut packet_header[..]).await.unwrap();
+            reader.read_exact(&mut packet_header[..]).await.unwrap();
             let packet_type_raw = u16::from_le_bytes(packet_header);
             let packet_type = TrikiPacketType::from_repr(packet_type_raw);
 
             match packet_type {
                 Some(TrikiPacketType::Init) => {
                     let mut idk: [u8; _] = [0, 0, 0];
-                    cons.pop_exact(&mut idk[..]).await.unwrap();
+                    reader.read_exact(&mut idk[..]).await.unwrap();
                 }
                 Some(TrikiPacketType::Data) => {
                     let mut packet_body: [u8; _] = [0; 12];
-                    cons.pop_exact(&mut packet_body[..]).await.unwrap();
+                    reader.read_exact(&mut packet_body[..]).await.unwrap();
 
                     let mut chunks = packet_body.chunks_exact(2);
                     let mut next =
@@ -72,7 +69,7 @@ fn parse_triki_packets(
                     };
                     yield packet;
                 }
-                None => panic!("unhandled packet type: {:?}", packet_type_raw),
+                None => Err(anyhow::format_err!("unhandled packet type: {:?}", packet_type_raw))?,
             }
         }
     }
@@ -135,7 +132,7 @@ async fn main() -> Result<(), anyhow::Error> {
 
     tracing::info!("subscribe notify_characteristic...");
     peripheral.subscribe(notify_characteristic).await?;
-    let mut notifications = peripheral.notifications().await?;
+    let notifications = peripheral.notifications().await?;
 
     tracing::info!("enabling streaming...");
     peripheral
@@ -148,30 +145,21 @@ async fn main() -> Result<(), anyhow::Error> {
 
     tracing::info!("spawn listener thread..");
 
-    let buf: AsyncHeapRb<u8> = AsyncHeapRb::new(128);
-    let (mut prod, mut cons) = buf.split();
+    let byte_stream = notifications.map(|n| Ok::<_, std::io::Error>(Bytes::from(n.value)));
+    let reader = StreamReader::new(byte_stream);
 
-    let poll_task = tokio::task::spawn(async move {
-        while let Some(notification) = notifications.next().await {
-            prod.push_iter_all(notification.value.into_iter()).await;
-        }
-    });
+    let parser = parse_triki_packets(reader);
+    pin_mut!(parser);
 
-    // let (packet_tx, packet_rx) = crossbeam_channel::unbounded();
-    let main_task: JoinHandle<Result<_>> = tokio::task::spawn(async move {
-        let parser_stream = parse_triki_packets(&mut cons);
-        pin_mut!(parser_stream);
-        while let Some(packet) = parser_stream.try_next().await? {
-            tracing::info!("packet: {:?}", packet);
-        }
-        Ok(())
-    });
-
-    tokio::signal::ctrl_c().await?;
-
-    tracing::info!("stopping..");
-    main_task.abort();
-    poll_task.abort();
+    tokio::select! {
+        result = tokio::signal::ctrl_c() => result?,
+        result = async {
+            while let Some(packet) = parser.try_next().await? {
+                tracing::info!("packet: {packet:?}");
+            }
+            Ok::<_, anyhow::Error>(())
+        } => result?,
+    }
 
     tracing::info!("unsubscribe..");
     peripheral.unsubscribe(notify_characteristic).await?;
