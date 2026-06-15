@@ -13,8 +13,8 @@ async fn main() -> Result<()> {
     let mut device = TrikiDevice::scan().await?;
     device.connect().await?;
 
-    device.enable().await?;
     let mut packets = pin!(device.packets().await?);
+    device.enable().await?;
 
     tokio::select! {
         result = tokio::signal::ctrl_c() => result?,
