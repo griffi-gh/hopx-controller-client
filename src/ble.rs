@@ -22,7 +22,7 @@ const TRIKI_CHAR_NOTIFY: Uuid = uuid!("6e400003-b5a3-f393-e0a9-e50e24dcca9e");
 const TRIKI_CMD_ENABLE: u64 = 0x201000d007340003;
 const TRIKI_CMD_DISABLE: u64 = 0x2000000000000000;
 
-#[repr(u16)]
+#[repr(u8)]
 #[derive(FromRepr)]
 enum TrikiPacketType {
     Init = 0x21,
@@ -32,8 +32,11 @@ enum TrikiPacketType {
 #[derive(Debug)]
 #[allow(unused)]
 pub enum TrikiPacket {
-    Init,
+    Init {
+        mystery_params: [u8; 4],
+    },
     ImuData {
+        button: bool,
         gyro_x: i16,
         gyro_y: i16,
         gyro_z: i16,
@@ -48,35 +51,35 @@ fn parse_triki_packets(
 ) -> impl Stream<Item = Result<TrikiPacket>> {
     try_stream! {
         loop {
-            let mut packet_header = [0; 2];
-            reader.read_exact(&mut packet_header[..]).await.unwrap();
-            let packet_type_raw = u16::from_le_bytes(packet_header);
+            let packet_type_raw = reader.read_u8().await?;
             let packet_type = TrikiPacketType::from_repr(packet_type_raw);
 
             match packet_type {
                 Some(TrikiPacketType::Init) => {
-                    let mut _idk: [u8; _] = [0, 0, 0];
-                    reader.read_exact(&mut _idk[..]).await.unwrap();
-                    yield TrikiPacket::Init;
+                    let mut mystery_params = [0, 0, 0, 0];
+                    reader.read_exact(&mut mystery_params[..]).await.unwrap();
+                    yield TrikiPacket::Init { mystery_params }
                 }
                 Some(TrikiPacketType::ImuData) => {
-                    let mut packet_body: [u8; _] = [0; 12];
-                    reader.read_exact(&mut packet_body[..]).await.unwrap();
-
-                    let mut chunks = packet_body.chunks_exact(2);
-                    let mut next =
-                        || i16::from_le_bytes(chunks.next().unwrap().try_into().unwrap());
-
                     yield TrikiPacket::ImuData {
-                        gyro_x: next(),
-                        gyro_y: next(),
-                        gyro_z: next(),
-                        accel_x: next(),
-                        accel_y: next(),
-                        accel_z: next(),
+                        button: reader.read_u8().await? != 0,
+                        gyro_x: reader.read_u16_le().await? as i16,
+                        gyro_y: reader.read_u16_le().await? as i16,
+                        gyro_z: reader.read_u16_le().await? as i16,
+                        accel_x: reader.read_u16_le().await? as i16,
+                        accel_y: reader.read_u16_le().await? as i16,
+                        accel_z: reader.read_u16_le().await? as i16,
                     };
                 }
-                None => Err(anyhow::format_err!("unhandled packet type: {:?}", packet_type_raw))?,
+                None => {
+                    let mut debug_peek: [u8; _] = [0; 8];
+                    reader.read_exact(&mut debug_peek[..]).await.unwrap();
+                    Err(anyhow::format_err!(
+                        "unhandled packet type: 0x{:04x}, next {:02x?}",
+                        packet_type_raw,
+                        debug_peek
+                    ))?;
+                }
             }
         }
     }
@@ -100,11 +103,7 @@ impl TrikiDevice {
         let adapter = adapters.first().context("no bt adapter found")?;
 
         let mut events = adapter.events().await?;
-        adapter
-            .start_scan(ScanFilter {
-                services: vec![NORDIC_UART_SERVICE],
-            })
-            .await?;
+        adapter.start_scan(ScanFilter::default()).await?;
 
         let peripheral = 'outer: loop {
             if let Some(CentralEvent::DeviceDiscovered(id)) = events.next().await
