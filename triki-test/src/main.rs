@@ -2,14 +2,13 @@ use anyhow::Result;
 use futures::TryStreamExt;
 use std::pin::pin;
 
-mod ble;
-use ble::{TrikiDevice, TrikiPacket};
+use triki_client::ble::{TrikiBleDevice, TrikiBlePacket};
 
 #[tokio::main]
 async fn main() -> Result<()> {
     tracing_subscriber::fmt::init();
 
-    let mut device = TrikiDevice::scan().await?;
+    let mut device = TrikiBleDevice::scan().await?;
     device.connect().await?;
 
     let mut packets = pin!(device.packets_stream().await?);
@@ -20,7 +19,7 @@ async fn main() -> Result<()> {
         result = async {
             let mut prev_button_state = false;
             while let Some(packet) = packets.try_next().await? {
-                if let TrikiPacket::ImuData { button, .. } = packet
+                if let TrikiBlePacket::ImuData { button, .. } = packet
                     && prev_button_state != button
                 {
                     prev_button_state = button;

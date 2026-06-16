@@ -966,8 +966,19 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
- "tracing-subscriber",
  "uuid",
+]
+
+[[package]]
+name = "triki-test"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "futures",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "triki-client",
 ]
 
 [[package]]

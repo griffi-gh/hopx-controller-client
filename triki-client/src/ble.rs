@@ -25,14 +25,14 @@ const TRIKI_CMD_DISABLE: u64 = 0x2000000000000000;
 
 #[repr(u8)]
 #[derive(FromRepr)]
-enum TrikiPacketType {
+enum TrikiBlePacketType {
     Init = 0x21,
     ImuData = 0x22,
 }
 
 #[derive(Debug)]
 #[allow(unused)]
-pub enum TrikiPacket {
+pub enum TrikiBlePacket {
     Init {
         mystery_params: [u8; 4],
     },
@@ -49,20 +49,20 @@ pub enum TrikiPacket {
 
 fn parse_triki_packets(
     mut reader: impl AsyncRead + Unpin,
-) -> impl Stream<Item = Result<TrikiPacket>> {
+) -> impl Stream<Item = Result<TrikiBlePacket>> {
     try_stream! {
         loop {
             let packet_type_raw = reader.read_u8().await?;
-            let packet_type = TrikiPacketType::from_repr(packet_type_raw);
+            let packet_type = TrikiBlePacketType::from_repr(packet_type_raw);
 
             match packet_type {
-                Some(TrikiPacketType::Init) => {
+                Some(TrikiBlePacketType::Init) => {
                     let mut mystery_params = [0, 0, 0, 0];
                     reader.read_exact(&mut mystery_params[..]).await.unwrap();
-                    yield TrikiPacket::Init { mystery_params }
+                    yield TrikiBlePacket::Init { mystery_params }
                 }
-                Some(TrikiPacketType::ImuData) => {
-                    yield TrikiPacket::ImuData {
+                Some(TrikiBlePacketType::ImuData) => {
+                    yield TrikiBlePacket::ImuData {
                         button: reader.read_u8().await? != 0,
                         gyro_x: reader.read_u16_le().await? as i16,
                         gyro_y: reader.read_u16_le().await? as i16,
@@ -86,16 +86,16 @@ fn parse_triki_packets(
     }
 }
 
-pub struct TrikiDevice {
+pub struct TrikiBleDevice {
     peripheral: Peripheral,
     control_characteristic: Option<Characteristic>,
     notify_characteristic: Option<Characteristic>,
     led_characteristic: Option<Characteristic>,
 }
 
-impl TrikiDevice {
+impl TrikiBleDevice {
     #[instrument]
-    pub async fn scan() -> Result<TrikiDevice> {
+    pub async fn scan() -> Result<TrikiBleDevice> {
         // TODO: return multiple/stream of devices
 
         tracing::debug!("looking for device...");
@@ -119,7 +119,7 @@ impl TrikiDevice {
             }
         };
 
-        Ok(TrikiDevice {
+        Ok(TrikiBleDevice {
             peripheral,
             control_characteristic: None,
             notify_characteristic: None,
@@ -243,7 +243,7 @@ impl TrikiDevice {
     }
 
     #[instrument(skip(self))]
-    pub async fn packets_stream(&self) -> Result<impl Stream<Item = Result<TrikiPacket>>> {
+    pub async fn packets_stream(&self) -> Result<impl Stream<Item = Result<TrikiBlePacket>>> {
         let notifications = self.peripheral.notifications().await?;
         let byte_stream = notifications.map(|n| Ok::<_, std::io::Error>(Bytes::from(n.value)));
         let reader = StreamReader::new(byte_stream);
