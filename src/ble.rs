@@ -18,6 +18,7 @@ const NORDIC_UART_SERVICE: Uuid = uuid!("6e400001-b5a3-f393-e0a9-e50e24dcca9e");
 
 const TRIKI_CHAR_CONTROL: Uuid = uuid!("6e400002-b5a3-f393-e0a9-e50e24dcca9e");
 const TRIKI_CHAR_NOTIFY: Uuid = uuid!("6e400003-b5a3-f393-e0a9-e50e24dcca9e");
+const TRIKI_CHAR_LED: Uuid = uuid!("6e400004-b5a3-f393-e0a9-e50e24dcca9e");
 
 const TRIKI_CMD_ENABLE: u64 = 0x201000d007340003;
 const TRIKI_CMD_DISABLE: u64 = 0x2000000000000000;
@@ -89,6 +90,7 @@ pub struct TrikiDevice {
     peripheral: Peripheral,
     control_characteristic: Option<Characteristic>,
     notify_characteristic: Option<Characteristic>,
+    led_characteristic: Option<Characteristic>,
 }
 
 impl TrikiDevice {
@@ -121,6 +123,7 @@ impl TrikiDevice {
             peripheral,
             control_characteristic: None,
             notify_characteristic: None,
+            led_characteristic: None,
         })
     }
 
@@ -156,11 +159,20 @@ impl TrikiDevice {
                 .clone(),
         );
 
+        self.led_characteristic = Some(
+            service
+                .characteristics
+                .iter()
+                .find(|characteristic| characteristic.uuid == TRIKI_CHAR_LED)
+                .context("led characteristic not found")?
+                .clone(),
+        );
+
         Ok(())
     }
 
     #[instrument(skip(self))]
-    pub async fn enable(&self) -> Result<()> {
+    pub async fn imu_enable(&self) -> Result<()> {
         tracing::debug!("subscribe notify_characteristic...");
         self.peripheral
             .subscribe(
@@ -185,7 +197,7 @@ impl TrikiDevice {
     }
 
     #[instrument(skip(self))]
-    pub async fn disable(&self) -> Result<()> {
+    pub async fn imu_disable(&self) -> Result<()> {
         tracing::debug!("unsubscribe notify_characteristic...");
         self.peripheral
             .unsubscribe(
@@ -210,7 +222,28 @@ impl TrikiDevice {
     }
 
     #[instrument(skip(self))]
-    pub async fn packets(&self) -> Result<impl Stream<Item = Result<TrikiPacket>>> {
+    pub async fn led_set(&self, state: bool) -> Result<()> {
+        tracing::debug!(state = state);
+        self.peripheral
+            .write(
+                self.led_characteristic.as_ref().context("not connected")?,
+                &[if state { 0x01 } else { 0x00 }],
+                WriteType::WithoutResponse,
+            )
+            .await?;
+        Ok(())
+    }
+
+    pub async fn led_get(&self) -> Result<bool> {
+        let value = self
+            .peripheral
+            .read(self.led_characteristic.as_ref().context("not connected")?)
+            .await?;
+        Ok(value[0] == 0x01)
+    }
+
+    #[instrument(skip(self))]
+    pub async fn packets_stream(&self) -> Result<impl Stream<Item = Result<TrikiPacket>>> {
         let notifications = self.peripheral.notifications().await?;
         let byte_stream = notifications.map(|n| Ok::<_, std::io::Error>(Bytes::from(n.value)));
         let reader = StreamReader::new(byte_stream);
