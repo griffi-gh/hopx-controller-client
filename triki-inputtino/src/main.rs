@@ -48,13 +48,13 @@ async fn main() -> Result<()> {
         {
             joypad.set_motion(
                 inputtino::JoypadMotionType::ACCELERATION,
-                accel_x as f32 * ACCEL_SCALE,
+                -accel_x as f32 * ACCEL_SCALE,
                 accel_y as f32 * ACCEL_SCALE,
                 accel_z as f32 * ACCEL_SCALE,
             );
             joypad.set_motion(
                 inputtino::JoypadMotionType::GYROSCOPE,
-                gyro_x as f32 * GYRO_SCALE,
+                -gyro_x as f32 * GYRO_SCALE,
                 gyro_y as f32 * GYRO_SCALE,
                 gyro_z as f32 * GYRO_SCALE,
             );
