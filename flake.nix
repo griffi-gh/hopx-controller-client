@@ -57,7 +57,9 @@
                   cmake
                   pkg-config
                   libclang
+                  libcxx
                   dbus
+                  libevdev
                 ];
 
                 LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath buildInputs;

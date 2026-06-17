@@ -1,5 +1,5 @@
 [workspace]
-members = ["triki-client", "triki-test"]
+members = ["triki-client", "triki-inputtino", "triki-test"]
 default-members = ["triki-test"]
 resolver = "3"
 
