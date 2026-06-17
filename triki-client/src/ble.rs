@@ -38,12 +38,12 @@ pub enum TrikiBlePacket {
     },
     ImuData {
         button: bool,
-        gyro_x: i16,
-        gyro_y: i16,
         gyro_z: i16,
-        accel_x: i16,
-        accel_y: i16,
+        gyro_y: i16,
+        gyro_x: i16,
         accel_z: i16,
+        accel_y: i16,
+        accel_x: i16,
     },
 }
 
@@ -64,12 +64,12 @@ fn parse_triki_packets(
                 Some(TrikiBlePacketType::ImuData) => {
                     yield TrikiBlePacket::ImuData {
                         button: reader.read_u8().await? != 0,
-                        gyro_x: reader.read_u16_le().await? as i16,
-                        gyro_y: reader.read_u16_le().await? as i16,
                         gyro_z: reader.read_u16_le().await? as i16,
-                        accel_x: reader.read_u16_le().await? as i16,
-                        accel_y: reader.read_u16_le().await? as i16,
+                        gyro_y: reader.read_u16_le().await? as i16,
+                        gyro_x: reader.read_u16_le().await? as i16,
                         accel_z: reader.read_u16_le().await? as i16,
+                        accel_y: reader.read_u16_le().await? as i16,
+                        accel_x: reader.read_u16_le().await? as i16,
                     };
                 }
                 None => {
